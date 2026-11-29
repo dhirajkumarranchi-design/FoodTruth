@@ -123,6 +123,8 @@ const Store = {
 const b64 = blob => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(",")[1]); f.onerror = rej; f.readAsDataURL(blob); });
 const P_ = () => window.FT_PROMPTS;
 const SERVER = () => String(CFG.proxyUrl || "").replace(/\/+$/, "");
+/* where this visitor came from (?utm_source=instagram …), first touch kept for the session */
+const VISIT_SRC = (() => { let s = ""; try { s = (new URLSearchParams(location.search).get("utm_source") || sessionStorage.getItem("ft_src") || "").toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 32); if (s) sessionStorage.setItem("ft_src", s); } catch (e) { } return s || (document.referrer && !document.referrer.includes(location.host) ? (() => { try { return new URL(document.referrer).hostname.replace(/^www\./, "").replace(/[^a-z0-9_.-]/g, "").slice(0, 32); } catch (e) { return ""; } })() : "") || "direct"; })();
 const DEVICE = (() => { let d = ls.get("ft_dev", ""); if (!/^[a-z0-9-]{8,64}$/i.test(d)) { d = "d-" + (crypto.randomUUID ? crypto.randomUUID() : newId() + newId()); ls.set("ft_dev", d); } return d; })();
 S.byok = ls.get("ft_byok", null); S.srv = null; S.byokToday = ls.get("ft_byok_day", "") === dayKey(Date.now());
 const localAI = () => !!(S.ai && P_());
@@ -150,12 +152,12 @@ async function turnstileToken() {
 }
 async function serverConfig() {
   if (!SERVER()) return;
-  try { const r = await fetch(SERVER() + "/config", { headers: { "x-ft-device": DEVICE } }); if (r.ok) { S.srv = await r.json(); renderQuota(); } } catch (e) { }
+  try { const r = await fetch(SERVER() + "/config?src=" + encodeURIComponent(VISIT_SRC), { headers: { "x-ft-device": DEVICE } }); if (r.ok) { S.srv = await r.json(); renderQuota(); } } catch (e) { }
 }
 async function callServer(task, payload, blobs, forceKey) {
   const images = await Promise.all((blobs || []).map(async b => ({ media_type: b.type === "image/png" || b.type === "image/webp" ? b.type : "image/jpeg", data: await b64(b) })));
   const useKey = S.byok?.key && (forceKey || S.byok.always || S.byokToday);
-  const body = { task, device: DEVICE, turnstile: await turnstileToken(), images, ...payload, ...(useKey ? { byok: { provider: S.byok.provider, model: S.byok.model, key: S.byok.key } } : {}) };
+  const body = { task, device: DEVICE, src: VISIT_SRC, turnstile: await turnstileToken(), images, ...payload, ...(useKey ? { byok: { provider: S.byok.provider, model: S.byok.model, key: S.byok.key } } : {}) };
   const r = await fetch(SERVER() + "/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (j.remaining != null && S.srv) { S.srv.remaining = j.remaining; renderQuota(); }
